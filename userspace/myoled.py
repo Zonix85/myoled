@@ -297,3 +297,51 @@ class OLED:
         x = (self.WIDTH - width) // 2
 
         self.text(x, y, value, scale, wrap=False)
+
+    def play_gif(self, path, *, loop=False, threshold=128, invert=False):
+        """Play a GIF once, or repeat until interrupted if loop=True.
+
+        Pillow is needed only for GIF playback. Frames are fitted to the
+        display, preserving aspect ratio, with transparent pixels on black.
+        """
+        import time
+        from PIL import Image, ImageOps
+
+        if not 0 <= threshold <= 255:
+            raise ValueError("threshold must be between 0 and 255")
+
+        while True:
+            # Reopen on each pass to reset GIF compositing/disposal state.
+            with Image.open(path) as gif:
+                if gif.format != "GIF":
+                    raise ValueError("Expected a GIF file")
+
+                for index in range(gif.n_frames):
+                    started = time.monotonic()
+                    gif.seek(index)
+                    duration = max(20, gif.info.get("duration", 100) or 100)
+                    rgba = gif.convert("RGBA")
+                    background = Image.new("RGBA", rgba.size, (0, 0, 0, 255))
+                    background.alpha_composite(rgba)
+                    frame = ImageOps.contain(
+                        background.convert("L"),
+                        (self.WIDTH, self.HEIGHT),
+                        Image.Resampling.LANCZOS,
+                    )
+                    canvas = Image.new("L", (self.WIDTH, self.HEIGHT))
+                    canvas.paste(frame, (
+                        (self.WIDTH - frame.width) // 2,
+                        (self.HEIGHT - frame.height) // 2,
+                    ))
+                    pixels = canvas.load()
+                    self.clear()
+                    for y in range(self.HEIGHT):
+                        for x in range(self.WIDTH):
+                            if (pixels[x, y] >= threshold) != invert:
+                                self.pixel(x, y)
+                    self.show()
+                    time.sleep(max(0, duration / 1000 -
+                                   (time.monotonic() - started)))
+
+            if not loop:
+                break
